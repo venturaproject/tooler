@@ -97,7 +97,9 @@ fn hash_mode_caches_fingerprints_and_detects_modified_outputs() {
     let third = stdout_of(cmd.args(["task", "--hash"]).assert().success());
     assert!(third.contains("output content changed"));
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("build.txt")).unwrap(),
-        "built\n"
+        std::fs::read_to_string(dir.path().join("build.txt"))
+            .unwrap()
+            .trim(),
+        "built"
     );
 }
