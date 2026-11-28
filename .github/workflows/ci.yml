@@ -14,6 +14,13 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      - name: Build web UI
+        working-directory: web
+        run: npm ci && npm run build
+
+      - name: Verify embedded UI is up to date
+        run: git diff --exit-code -- web/dist
+
       - name: Format check
         run: cargo fmt --check
 
@@ -29,6 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build web UI
+        working-directory: web
+        run: npm ci && npm run build
+
+      - name: Verify embedded UI is up to date
+        run: git diff --exit-code -- web/dist
 
       - name: Test
         run: cargo test

@@ -35,3 +35,4 @@ pub mod stat;
 pub mod systemd;
 pub mod task;
 pub mod vault;
+pub mod web;

@@ -168,8 +168,8 @@ use clap::CommandFactory;
 fn every_cli_command_has_a_matching_mcp_tool() {
     // Internal/local-only commands with no MCP tool: `factory` is intentionally run only
     // by the reviewed playbook; `mcp` is the server itself; `history` and `completions`
-    // are local diagnostics; `monitor` is scheduling; and `oauth` requires an interactive
-    // browser callback.
+    // are local diagnostics; `monitor` is scheduling; `oauth` requires an interactive
+    // browser callback; and `web` starts an interactive local UI server.
     let exempt = [
         "mcp",
         "history",
@@ -177,6 +177,7 @@ fn every_cli_command_has_a_matching_mcp_tool() {
         "monitor",
         "oauth",
         "factory",
+        "web",
     ];
 
     let cli = crate::cli::Cli::command();

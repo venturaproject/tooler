@@ -40,7 +40,8 @@
   - [tooler fleet](#tooler-fleet)
   - [tooler group](#tooler-group)
   - [tooler stat](#tooler-stat)
-  - [tooler mcp](#tooler-mcp)
+   - [tooler mcp](#tooler-mcp)
+   - [tooler web](#tooler-web)
 - [Extending tooler](#extending-tooler)
 - [Releasing a new version](#releasing-a-new-version)
 - [Dependencies](#dependencies)
@@ -1066,7 +1067,7 @@ Useful for splitting environment-specific values (`defaults.yml`, `prod.yml`) ou
 **Per-task modifiers**, usable with any action above:
 
 - `when: "{{env}} == prod"` — skip the task unless the condition (evaluated once against the playbook's vars, after `{{var}}` substitution) holds. Supports `==`, `!=`, `>`, `<`, `>=`, `<=` (the four comparison operators parse both sides as numbers — a non-numeric side makes the comparison `false`, not a guess), or a bare truthy check — not a full expression language. Same syntax powers `assert:` and `changed_when:`. `assert:` also accepts a structured form, `assert: {that: [cond1, cond2, ...], msg: "..."}`, to check several conditions in one task instead of chaining N separate `assert:` tasks — fails on the first one that doesn't hold, with `msg:` (if given) as the error instead of the generic "assertion failed: `<condition>`".
-- `run:` also accepts a structured form, `run: {command: "...", env: {KEY: "value", ...}}`, to inject extra environment variables into the subprocess directly — each value renders through `{{var}}`/`{{secret.*}}` first, same as `command:` itself. Cleaner than interpolating them into the command string by hand, which needs `| quote` to be safe and doesn't compose well with values containing spaces or quotes.
+- `run:` also accepts a structured form, `run: {command: "...", env: {KEY: "value", ...}}`, to inject extra environment variables into the subprocess directly — each value renders through `{{var}}`/`{{secret.*}}` first, same as `command:` itself. Add `args: ["...", "..."]` to execute `command` directly, without a shell, passing each rendered argument separately. This avoids shell-specific syntax and injection through shell metacharacters; omit `args:` to keep the existing shell-command behavior.
 - `loop: [a, b, c]` — run the task once per item, with `{{item}}` available to the action (e.g. `run: systemctl restart {{item}}`). The first failing iteration fails the task; remaining items aren't attempted, unless `continue_on_error: true` (only valid combined with `loop:`) says otherwise — then every item is attempted regardless of an earlier one failing (each still respects its own `retries:`/`until:`/`failed_when:`), and the task fails at the end (respecting `ignore_errors:`, same as any other failure) with a summary naming which item(s) failed, e.g. `2 of 5 loop item(s) failed: item 3 (web2): ...`. Items can also be maps — `loop: [{name: a, port: "1"}, {name: b, port: "2"}]` exposes `{{item.name}}`/`{{item.port}}` per iteration instead of a single `{{item}}`. `loop: {from: "{{var}}"}` is the dynamic form — resolved at run time instead of fixed in the YAML: if the rendered var parses as a JSON array (typically a `register:`ed `scrape:`/`http:` result), each element becomes an item (objects → `{{item.<field>}}`, same as a static map list); otherwise the rendered text is split on `split:` (default `"\n"`) into scalar items. This is what makes `scrape:`'s output directly loopable with no extra step. `loop: {from: "{{var}}", batch: N}` processes the items in **groups** of N instead of one at a time: each iteration then gets `{{batch}}` (a JSON array — the same shape `from:` accepts), `{{batch_index}}` (0-based), and `{{batch_size}}` (that group's count; the last group may be smaller) — so a task can do one bulk operation per group, e.g. `loop: {from: "{{rows}}", batch: 500}` + `write_csv:` + `db_load:` instead of 500 per-row `db_exec:` round trips. `max_parallel: N` (only valid combined with `loop:` or `parallel:`) runs items concurrently in chunks of N instead of strictly one at a time — same `std::thread::scope` fan-out `fleet:`'s `parallel: true` uses, useful for a `loop:` over many URLs/servers/rows; it composes with `batch:` (the groups become the units run concurrently). `register:` still captures the *last item in original order*, deterministic despite the concurrent scheduling; a failing chunk's other already-started items still finish before the task is reported failed (and, with `continue_on_error: true`, so do every later chunk's).
 - `register: <name>` — capture the task's output into a variable, usable by any later task via `{{name}}`. Supported on `run:`/`ssh:`/`fleet:` only (an upfront error otherwise). `run:` normally streams its subprocess's output live; it only switches to capturing (needed to register it) when `register:` is actually set on that task, so every other `run:` task is unaffected. `run:`/`ssh:` also set `{{name.exit_code}}` alongside `{{name}}` — the numeric exit code, as a string — *regardless* of whether the task ultimately succeeds or fails: a failing task still populates both before it reports failure, so `ignore_errors: true` plus a later `{{name.exit_code}}` lets a playbook branch on *which* exit code happened (`127` vs. `2`, say), not just pass/fail. `fleet:` runs across multiple servers, so instead of one scalar it sets `{{name.results}}` — a JSON array, one entry per server (`{server, success, stdout, stderr, exit_code}`, the same shape `tooler fleet exec --output json` already returns) — alongside the unchanged `{{name}}` = `"<ok_count>/<total>"` summary; pull it into `loop: {from: "{{name.results}}"}` or a `| json:` filter to find exactly which server(s) failed and why. Inside a `loop:`, `{{name}}` still holds only the last iteration's value, but `{{name.results}}` is also set — a JSON array of every iteration's value, in the same order the loop ran (deterministic even under `max_parallel:`) — so `{{name.results | json:length}}` and `{{name.results | json:[N]}}` (bracket indexing is required for a bare array index at the top of a path — a bare `json:N` looks for an object field named "N" instead and won't match) can inspect the whole set, e.g. after a `loop:` of health checks across several servers. Under `continue_on_error: true`, a failed item's slot in `.results` is an empty string rather than being skipped, so positions still line up with the original item order.
 - The recap line (`RECAP  ok=N  failed=N  skipped=N  changed=N`) and `--output json`'s per-run summary (`{playbook, tasks: [...], ok, failed, skipped, changed, success}`) both carry a `changed` count now, alongside `ok`/`failed`/`skipped` — the same `changed_when:` condition that decides whether a successful task fires its `notify:`ed handlers (see `notify:`/`changed_when:` below) also lands here, so an agent parsing the JSON summary can tell "ran and did something" from "ran, already satisfied" without re-deriving it from `changed_when:` itself. Each entry in `tasks:` gains two matching fields: `changed` (`true` only for a real, non-dry `ok` success whose `changed_when:` — or its absence, which defaults to changed — says so; always `false` for `skipped`/`ignored`/`failed`) and `error_kind` (`null` on success; on failure, a coarse, stable category — `confirm_required`, `assertion`, `exit_code`, `timeout`, `http_status`, `config`, or `other` — an agent can match on instead of parsing the free-text `error` message. Heuristic, not exhaustive: recognized by the known message shapes this codebase itself produces, same "advisory" spirit as `--lint`'s findings; anything else (a raw ssh/rsync/db subprocess's own stderr, mostly) falls back to `other`). Each entry also carries `duration_ms` — wall-clock time that attempt took, `0` for a task that never really ran (`when:`-skipped, or skipped by `--dry`) — the same number `--audit-log`'s own `duration_ms` field already records per attempt, now on every `--output json` run too, not only behind that separate opt-in flag.
@@ -1599,6 +1600,59 @@ tooler stat myserver
 ```
 
 Fetches all three in a single SSH round trip and prints them as-is (no fragile per-OS numeric parsing — `free -h` output differs across distros and doesn't exist on BSD/macOS-family hosts at all, so `stat` falls back to `vm_stat` or reports "unavailable" rather than guessing at a format). Read-only, no `--confirm` needed.
+
+---
+
+### tooler web
+
+Start the optional local React console from a Tooler project:
+
+```sh
+tooler web
+```
+
+The command prints a one-time local URL containing a random session token. Open that URL
+to inspect playbooks under `./playbooks`, view their task trees, and run static lint
+checks. This first version is read-only: it does not execute tasks, run shell commands,
+or expose secrets. The server binds only to loopback (`127.0.0.1:8643` by default) and
+refuses non-loopback `--bind` addresses.
+
+The console shows the project directory it is inspecting, and its playbook list can be
+searched by name, ID, or description and filtered to valid playbooks or those with
+issues. Use the **LIGHT/DARK** control in the top bar to switch themes; dark is the
+default, and the selected theme is remembered in that browser.
+
+Nested task groups can be expanded individually or all at once. Static lint findings
+are labeled as errors or suggestions and link to the corresponding task when possible.
+Invalid YAML entries show the filename and parser line/column when available. The
+interface supports keyboard operation for its controls and provides retry guidance for
+network and expired-session errors. **Run history** shows recent recorded Tooler
+command invocations with status, start time, and duration; it can be filtered by outcome
+and command family. This history is local to the user account and is shared across
+projects. It contains no command arguments, output, or task-level details.
+The web console is intentionally not an execution surface or a node-based playbook
+editor. YAML remains the source of truth; a future graph view, if added, will visualize
+existing playbooks without limiting their expressiveness.
+
+The published binary includes the compiled React UI; Node.js is not needed to run it.
+For frontend development, use Node.js 20 or newer:
+
+```sh
+# Terminal 1: start the authenticated local API
+cargo run -- web
+
+# Terminal 2: run Vite
+cd web
+npm ci
+npm run dev
+```
+
+Open Vite's local URL and copy the `token=...` value from the URL printed by
+`tooler web` into its fragment, e.g. `http://127.0.0.1:5173/#token=...`. Before
+releasing a frontend change, rebuild the embedded assets with `npm run build` from `web/`.
+Generated `web/dist/` files are embedded in the Rust binary and checked in CI for
+freshness. See [`docs/web-ui-mvp.md`](docs/web-ui-mvp.md) for the security model and
+planned scope.
 
 ---
 

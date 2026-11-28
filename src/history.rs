@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
-use rusqlite::{Connection, params};
-use std::{fs, path::PathBuf, time::Duration};
+use rusqlite::{Connection, OpenFlags, params};
+use serde::Serialize;
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 fn database_path() -> PathBuf {
     crate::config::tooler_dir().join("history.sqlite3")
@@ -72,23 +73,80 @@ pub struct HistoryArgs {
     pub failed: bool,
 }
 
+#[derive(Debug, Serialize)]
+pub struct RunRecord {
+    pub id: i64,
+    pub started_at: String,
+    pub command: String,
+    pub outcome: String,
+    pub duration_ms: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct ListHistoryQuery {
+    pub limit: u32,
+    pub command: Option<String>,
+    pub failed: bool,
+}
+
+pub trait HistoryReadRepository: Send + Sync {
+    fn list_runs(&self, query: &ListHistoryQuery) -> Result<Vec<RunRecord>>;
+}
+
+#[derive(Default)]
+pub struct SqliteHistoryReadRepository;
+
+impl HistoryReadRepository for SqliteHistoryReadRepository {
+    fn list_runs(&self, query: &ListHistoryQuery) -> Result<Vec<RunRecord>> {
+        let path = database_path();
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        let connection = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("opening history database {} read-only", path.display()))?;
+        let mut statement = connection.prepare(
+            "SELECT id, started_at, command, outcome, duration_ms FROM runs
+             WHERE (?1 IS NULL OR command = ?1) AND (?2 = 0 OR outcome = 'failed')
+             ORDER BY id DESC LIMIT ?3",
+        )?;
+        let rows =
+            statement.query_map(params![query.command, query.failed, query.limit], |row| {
+                Ok(RunRecord {
+                    id: row.get(0)?,
+                    started_at: row.get(1)?,
+                    command: row.get(2)?,
+                    outcome: row.get(3)?,
+                    duration_ms: row.get(4)?,
+                })
+            })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+}
+
+pub struct ListHistoryHandler {
+    repository: Arc<dyn HistoryReadRepository>,
+}
+
+impl ListHistoryHandler {
+    pub fn new(repository: Arc<dyn HistoryReadRepository>) -> Self {
+        Self { repository }
+    }
+
+    pub fn handle(&self, query: ListHistoryQuery) -> Result<Vec<RunRecord>> {
+        self.repository.list_runs(&query)
+    }
+}
+
 pub fn list(args: HistoryArgs, ctx: &crate::context::Context) -> Result<()> {
-    let connection = open()?;
-    let mut statement = connection.prepare(
-        "SELECT id, started_at, command, outcome, duration_ms FROM runs
-         WHERE (?1 IS NULL OR command = ?1) AND (?2 = 0 OR outcome = 'failed')
-         ORDER BY id DESC LIMIT ?3",
-    )?;
-    let rows = statement.query_map(params![args.command, args.failed, args.limit], |row| {
-        Ok(serde_json::json!({
-            "id": row.get::<_, i64>(0)?,
-            "started_at": row.get::<_, String>(1)?,
-            "command": row.get::<_, String>(2)?,
-            "outcome": row.get::<_, String>(3)?,
-            "duration_ms": row.get::<_, i64>(4)?,
-        }))
+    let handler = ListHistoryHandler::new(Arc::new(SqliteHistoryReadRepository));
+    let runs = handler.handle(ListHistoryQuery {
+        limit: args.limit,
+        command: args.command,
+        failed: args.failed,
     })?;
-    let runs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
     if ctx.output == crate::output::OutputFormat::Json {
         println!("{}", serde_json::json!({"runs": runs}));
     } else if runs.is_empty() {
@@ -101,11 +159,7 @@ pub fn list(args: HistoryArgs, ctx: &crate::context::Context) -> Result<()> {
         for run in runs {
             println!(
                 "{:>5}  {:25} {:10} {:9} {:>7}ms",
-                run["id"].as_i64().unwrap_or_default(),
-                run["started_at"].as_str().unwrap_or(""),
-                run["command"].as_str().unwrap_or(""),
-                run["outcome"].as_str().unwrap_or(""),
-                run["duration_ms"].as_i64().unwrap_or_default(),
+                run.id, run.started_at, run.command, run.outcome, run.duration_ms,
             );
         }
     }

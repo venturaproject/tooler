@@ -82,6 +82,7 @@ fn main() -> Result<()> {
         Commands::Group(args) => commands::group::run(args, &ctx),
         Commands::Mail(args) => commands::mail::run(args, &ctx),
         Commands::Vault(args) => commands::vault::run(args, &ctx),
+        Commands::Web(args) => commands::web::run(args, &ctx),
         Commands::History(args) => commands::history::run(args, &ctx),
     };
     if let Some(command) = tracked_command

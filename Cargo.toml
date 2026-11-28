@@ -1,6 +1,6 @@
 [package]
 name = "tooler"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 rust-version = "1.89"
 description = "A modular CLI toolkit"
@@ -67,3 +67,4 @@ openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
 assert_cmd = "2"
+tower = { version = "0.5", features = ["util"] }

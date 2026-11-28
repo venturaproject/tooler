@@ -694,6 +694,20 @@ fn run_env_value_is_templated_before_being_set() {
 }
 
 #[test]
+#[cfg(unix)]
+fn run_args_are_passed_directly_without_shell_interpretation() {
+    let (mut cmd, dir) = tooler();
+    std::fs::write(
+        dir.path().join("playbook.yml"),
+        "name: RunArgs\ntasks:\n  - name: preserve argument\n    run:\n      command: printf\n      args: [\"%s\", \"$(touch should-not-exist)\"]\n    register: out\n  - name: check output\n    assert: \"{{out}} == $(touch should-not-exist)\"\n",
+    )
+    .unwrap();
+
+    cmd.args(["play", "playbook.yml"]).assert().success();
+    assert!(!dir.path().join("should-not-exist").exists());
+}
+
+#[test]
 #[cfg(windows)]
 fn run_env_injects_a_variable_into_cmd_on_windows() {
     let (mut cmd, dir) = tooler();

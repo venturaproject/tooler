@@ -39,7 +39,12 @@ pub(crate) fn shell_command(task: &Task) -> Option<&str> {
     if let Some(spec) = &task.run {
         Some(match spec {
             RunSpec::Simple(s) => s.as_str(),
-            RunSpec::Structured { command, .. } => command.as_str(),
+            RunSpec::Structured {
+                command,
+                args: None,
+                ..
+            } => command.as_str(),
+            RunSpec::Structured { args: Some(_), .. } => return None,
         })
     } else if let Some(spec) = &task.ssh {
         Some(spec.command.as_str())
@@ -628,12 +633,20 @@ pub(crate) fn explain_task(
     if let Some(spec) = &task.run {
         let (cmd, env) = match spec {
             RunSpec::Simple(c) => (r(c), serde_json::Map::new()),
-            RunSpec::Structured { command, env } => (
+            RunSpec::Structured { command, env, .. } => (
                 r(command),
                 env.iter().map(|(k, v)| (k.clone(), r(v).into())).collect(),
             ),
         };
-        return json!({"command": cmd, "env": serde_json::Value::Object(env)});
+        let mut detail = json!({"command": cmd, "env": serde_json::Value::Object(env)});
+        if let RunSpec::Structured {
+            args: Some(args), ..
+        } = spec
+        {
+            detail["args"] = json!(args.iter().map(|arg| r(arg)).collect::<Vec<_>>());
+            detail["shell"] = json!(false);
+        }
+        return detail;
     }
     if let Some(spec) = &task.ssh {
         return json!({"server": r(&spec.server), "command": r(&spec.command), "sudo": spec.sudo});

@@ -7,7 +7,7 @@ use crate::{
         json::JsonArgs, logs::LogsArgs, mail::MailArgs, mcp::McpArgs, monitor::MonitorArgs,
         oauth::OAuthArgs, play::PlayArgs, ps::PsArgs, report::ReportArgs, run::RunArgs,
         scaffold::ScaffoldArgs, server::ServerArgs, ssh::SshArgs, stat::StatArgs,
-        systemd::SystemdArgs, task::TaskArgs, vault::VaultArgs,
+        systemd::SystemdArgs, task::TaskArgs, vault::VaultArgs, web::WebArgs,
     },
     output::OutputFormat,
 };
@@ -145,4 +145,7 @@ pub enum Commands {
     /// Encrypt/decrypt/view a file in place with a passphrase (AES-256-GCM) — for
     /// committing secrets a playbook's vars_files:/--vars-file can read encrypted at rest
     Vault(VaultArgs),
+
+    /// Start the local read-only React console for this project
+    Web(WebArgs),
 }

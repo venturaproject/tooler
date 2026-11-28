@@ -1,5 +1,7 @@
 /target
 /.playwright-mcp
+/web/node_modules/
+/web/tsconfig.tsbuildinfo
 *.state.json
 *.data.json
 *.monitor.json

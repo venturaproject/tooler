@@ -539,21 +539,43 @@ pub(crate) fn run_task_once(
     }
 
     if let Some(spec) = &task.run {
-        let (cmd_str, env_vars): (&str, Option<&HashMap<String, String>>) = match spec {
-            RunSpec::Simple(s) => (s.as_str(), None),
-            RunSpec::Structured { command, env } => (command.as_str(), Some(env)),
+        let (cmd_str, env_vars, args) = match spec {
+            RunSpec::Simple(s) => (s.as_str(), None, None),
+            RunSpec::Structured { command, env, args } => {
+                (command.as_str(), Some(env), args.as_deref())
+            }
         };
         let rendered_cmd = render(cmd_str, vars);
+        let rendered_args: Vec<String> = args
+            .unwrap_or_default()
+            .iter()
+            .map(|arg| render(arg, vars))
+            .collect();
         if !env.quiet {
             println!(
                 "  {} {}",
                 "$".bold().green(),
-                render_for_display(cmd_str, vars).dimmed()
+                if args.is_some() {
+                    format!(
+                        "{} {}",
+                        render_for_display(cmd_str, vars),
+                        rendered_args.join(" ")
+                    )
+                    .dimmed()
+                } else {
+                    render_for_display(cmd_str, vars).dimmed()
+                }
             );
         }
         if !env.dry {
             let start = Instant::now();
-            let mut cmd = crate::commands::shell::command(&rendered_cmd);
+            let mut cmd = if args.is_some() {
+                let mut cmd = std::process::Command::new(&rendered_cmd);
+                cmd.args(&rendered_args);
+                cmd
+            } else {
+                crate::commands::shell::command(&rendered_cmd)
+            };
             cmd.current_dir(&env.playbook_dir);
             if let Some(env_vars) = env_vars {
                 for (k, v) in env_vars {

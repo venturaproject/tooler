@@ -295,7 +295,8 @@ pub(crate) struct Task {
 
     // Actions — only one should be set per task
     /// A shell command — either a bare string, or `{command: "...", env: {...}}` to also
-    /// inject extra environment variables into the subprocess. See `RunSpec`.
+    /// inject extra environment variables. Add `args: [...]` to execute `command` directly
+    /// (without a shell), passing each argument separately. See `RunSpec`.
     pub(crate) run: Option<RunSpec>,
     pub(crate) check_url: Option<String>,
     pub(crate) check_port: Option<CheckPortSpec>,
@@ -574,10 +575,8 @@ pub(crate) enum AssertSpec {
     },
 }
 
-/// `run:`'s two shapes — a bare shell command string (unchanged), or a structured form
-/// adding `env:` to inject extra environment variables into the spawned subprocess
-/// directly, instead of interpolating them into the command string by hand (which needs
-/// `| quote` to be safe and doesn't compose well with values containing spaces/quotes).
+/// `run:`'s shapes — a bare shell command string (unchanged), or a structured form with
+/// environment variables and optional argument-vector execution (no shell).
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub(crate) enum RunSpec {
@@ -586,6 +585,10 @@ pub(crate) enum RunSpec {
         command: String,
         #[serde(default)]
         env: HashMap<String, String>,
+        /// When present, execute `command` directly and pass these as individual argv
+        /// entries. When absent, `command` remains a shell script for compatibility.
+        #[serde(default)]
+        args: Option<Vec<String>>,
     },
 }
 
