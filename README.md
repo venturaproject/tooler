@@ -69,12 +69,12 @@ PowerShell installer (user-local, verifies SHA256 before installing):
 irm https://raw.githubusercontent.com/venturaproject/tooler/main/install.ps1 | iex
 ```
 
-Set `$env:TOOLER_VERSION = 'v1.0.1'` before running it to install a pinned version.
+Set `$env:TOOLER_VERSION = 'v1.0.4'` before running it to install a pinned version.
 
 To install a specific version:
 
 ```sh
-TOOLER_VERSION=v1.0.1 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
+TOOLER_VERSION=v1.0.4 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
 ```
 
 ### Option 2 — cargo (requires Rust)
@@ -364,8 +364,12 @@ retained.
 ```sh
 tooler history
 tooler history --command deploy --limit 50
+tooler history --playbook deploy.yml
 tooler history --failed --output json
 ```
+
+Playbook invocations also record the playbook filename (not its path); arguments, variable
+values, output, and task-level details remain excluded. The web console can filter this metadata.
 
 This history is diagnostic, not operational state: removing the database only removes the
 history. Monitor state, task fingerprints, playbook checkpoints and credentials remain in their
@@ -540,6 +544,7 @@ tasks:
 tooler play --init                          # generate playbooks/playbook.yml
 tooler play playbook.yml                    # run all tasks
 tooler play playbook.yml --dry              # preview without executing
+tooler play playbook.yml --test-fixtures tests/staging.yml # simulate I/O using named fixtures
 tooler play playbook.yml --tags build,test  # run only tagged tasks
 tooler play playbook.yml --skip-tags deploy # run everything except tagged tasks
 tooler play playbook.yml --list-tasks       # inspect the task tree, run nothing
@@ -553,6 +558,28 @@ tooler play playbook.yml --resume --var host=fixed.example.com  # resume after a
 tooler play playbook.yml --audit-log audit.jsonl               # log every task attempt to a file
 tooler play playbook.yml --diff             # preview fs_write:/write_file: changes as a diff
 ```
+
+`--test-fixtures FILE` runs the playbook's control flow against deterministic outputs without
+executing operational or mutating task actions. In-memory/control-flow actions (`debug:`,
+`assert:`, `set_fact:`, `confirm:`, blocks, and YAML includes) execute normally. Other tasks,
+including shell, network, database, and filesystem read/write actions, must have a fixture keyed
+by their task name or the run fails closed before dispatching them:
+
+```yaml
+tasks:
+  Fetch status:
+    result: '{"status":"ready"}'
+    registered:
+      status: "200"
+  Write report:
+    result: ignored
+```
+
+Fixture `result` values populate a task's `register:` value; optional `registered` fields populate
+dotted values such as `{{response.status}}`. `success: false` simulates a failed attempt and
+therefore exercises retries/rescue paths. Test mode does not acquire playbook locks,
+write checkpoints/state, or append per-task audit logs. It is not a substitute for `--lint`, and
+fixtures do not verify that a real remote action succeeds.
 
 #### AI Factory pilot (GitHub issues)
 
@@ -1268,11 +1295,12 @@ tooler completions fish  > ~/.config/fish/completions/tooler.fish
 
 ### tooler doctor
 
-Run environment/health checks: git installed/configured, OS keychain accessible, SSH key files for configured server profiles, self-exe resolution, and a config summary. Exits non-zero if any check fails.
+Run environment/health checks: git installed/configured, OS keychain accessible, SSH key files for configured server profiles, self-exe resolution, and a config summary. Add `--project` for a no-side-effect preflight of playbook YAML and static lint findings in the current project. Exits non-zero for failed checks; static warnings remain advisory.
 
 ```sh
 tooler doctor
 tooler doctor --output json
+tooler doctor --project
 ```
 
 ---
@@ -1622,17 +1650,20 @@ searched by name, ID, or description and filtered to valid playbooks or those wi
 issues. Use the **LIGHT/DARK** control in the top bar to switch themes; dark is the
 default, and the selected theme is remembered in that browser.
 
-Nested task groups can be expanded individually or all at once. Static lint findings
-are labeled as errors or suggestions and link to the corresponding task when possible.
+Nested task groups can be expanded individually or all at once, or viewed as a read-only
+flow map with nested block/rescue/always/parallel branches. Playbook dates are shown from
+the local file metadata. Static lint findings have explicit error/warning/recommendation
+categories and link to the corresponding task when possible.
 Invalid YAML entries show the filename and parser line/column when available. The
 interface supports keyboard operation for its controls and provides retry guidance for
 network and expired-session errors. **Run history** shows recent recorded Tooler
-command invocations with status, start time, and duration; it can be filtered by outcome
-and command family. This history is local to the user account and is shared across
-projects. It contains no command arguments, output, or task-level details.
+command invocations with status, start time, and duration; it can be filtered by outcome,
+command family, and playbook filename where recorded. This history is local to the user
+account and is shared across projects. It contains no project paths, command arguments,
+output, or task-level details.
 The web console is intentionally not an execution surface or a node-based playbook
-editor. YAML remains the source of truth; a future graph view, if added, will visualize
-existing playbooks without limiting their expressiveness.
+editor. YAML remains the source of truth; the flow map visualizes existing playbooks
+without limiting their expressiveness.
 
 The published binary includes the compiled React UI; Node.js is not needed to run it.
 For frontend development, use Node.js 20 or newer:

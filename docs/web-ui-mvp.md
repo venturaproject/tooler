@@ -81,36 +81,38 @@ and auditing.
 
 ## MVP decisions
 
-- The UI focuses on playbook inspection and local command history; the latter is not
-  project-scoped because existing history records do not store project identity.
+- The UI focuses on playbook inspection and local command history. Play history may show
+  the playbook filename, but history does not store a project path or identify the project.
 - Contributors use Node.js 20+ and `npm ci` to build the UI. Released binaries include
   the generated static assets and do not require Node.js.
 - Project selection is fixed at startup: run `tooler web` inside the project to inspect.
 - Dark mode is the default; users can switch to light mode, with the choice remembered
   in browser local storage.
 - The console supports searchable/filterable playbooks, expandable nested task groups,
-  lint severity labels and task links, YAML line/column feedback, keyboard-operable
-  controls, and recovery guidance for expired sessions.
+  a read-only task flow map, file modification times, explicit lint severity categories
+  and task links, YAML line/column feedback, keyboard-operable controls, and recovery
+  guidance for expired sessions.
 - History lists only metadata already recorded by Tooler: command family, outcome, start
-  time, and duration. It does not claim to provide per-playbook or per-task details.
+  time, duration, and optionally the playbook filename. It does not store paths or claim
+  to provide per-task details.
 - The interface will remain read-only for user-authored playbooks. Generic web execution
   and a node-based workflow editor are out of scope: personalized playbooks are too
   flexible to safely and maintainably translate into UI-specific execution controls.
-- If a graphical workflow view is added, it will visualize existing playbooks without
-  replacing YAML or restricting its full feature set.
+- The flow map visualizes existing playbooks without replacing YAML or restricting its
+  full feature set.
 
-## Usability roadmap
+## Usability improvements
 
-Potential follow-up improvements that preserve the read-only security boundary:
+Implemented improvements that preserve the read-only security boundary:
 
-- Add playbook file modification times and more comprehensive screen-reader and
-  responsive-layout testing.
-- Make lint severity categories explicit in the shared lint model rather than deriving
-  the web labels from finding text.
-- Consider project-scoped or per-playbook execution history only after defining a
-  privacy-safe record format that excludes arguments, rendered values, and secrets.
-- Explore a read-only graph visualization of task order and nested branches, keeping the
-  existing YAML as the source of truth.
+- Playbook file modification times are displayed in the detail view.
+- Lint severity categories are explicit in the shared finding model, not inferred from
+  diagnostic wording.
+- A read-only flow map visualizes task order and nested branches while keeping YAML
+  canonical.
+- Invocation history can identify/filter a playbook by filename without recording
+  project paths, arguments, values, or task output.
 
-These are candidate improvements, not a commitment to add execution, node-based
-authoring, configuration editing, or access to secrets.
+Remaining follow-up: broaden screen-reader and responsive-layout testing. These
+improvements do not add web execution, node-based authoring, configuration editing, or
+access to secrets.

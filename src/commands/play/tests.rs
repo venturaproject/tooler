@@ -156,6 +156,7 @@ fn dry_env(ctx: &Context) -> RunEnv<'_> {
         audit_log: None,
         project_root: PathBuf::from("."),
         dry: true,
+        test_fixtures: None,
         diff: false,
         quiet: true,
         auto_yes: false,

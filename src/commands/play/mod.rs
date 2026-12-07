@@ -47,6 +47,10 @@ pub struct PlayArgs {
     #[arg(long)]
     pub dry: bool,
 
+    /// Run with deterministic task fixtures; actions without a fixture fail closed
+    #[arg(long = "test-fixtures", value_name = "FILE")]
+    pub test_fixtures: Option<PathBuf>,
+
     /// Print a colored unified diff of what fs_write:/write_file: are about to change,
     /// right before each one applies its write. Reads the current content first — for
     /// fs_write: this means an SSH read even on a real (non-dry) run; --dry never
@@ -392,6 +396,9 @@ pub(crate) struct RunEnv<'a> {
     pub(crate) audit_log: Option<PathBuf>,
     pub(crate) project_root: PathBuf,
     pub(crate) dry: bool,
+    /// Test-mode outputs keyed by task name. When set, I/O-capable tasks are simulated;
+    /// they are never allowed to fall through to their real dispatcher.
+    pub(crate) test_fixtures: Option<std::sync::Arc<HashMap<String, TaskFixture>>>,
     /// From `--diff` — print a unified diff of what fs_write:/write_file: are about to
     /// change, right before each one applies its write. Propagated into `include:`'s
     /// `sub_env` (like `dry`/`quiet`/`auto_yes`).
@@ -423,6 +430,21 @@ pub(crate) struct RunEnv<'a> {
     /// vars in declaration order.
     pub(crate) defer_state_persistence: bool,
     pub(crate) ctx: &'a Context,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TaskFixture {
+    #[serde(default)]
+    pub(crate) result: String,
+    #[serde(default)]
+    pub(crate) registered: HashMap<String, String>,
+    #[serde(default = "fixture_success")]
+    pub(crate) success: bool,
+}
+
+fn fixture_success() -> bool {
+    true
 }
 
 /// Merges a playbook's own `vars_files:` (in order — a later file overrides an earlier
@@ -517,6 +539,26 @@ pub(crate) fn apply_var_overrides(
 }
 
 pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
+    if args.test_fixtures.is_some()
+        && (args.file.is_none()
+            || args.init
+            || args.dry
+            || args.repl
+            || args.resume
+            || args.start_at_task.is_some()
+            || args.explain
+            || args.lint
+            || args.list_tasks
+            || args.list_tags
+            || args.notes
+            || args.schema
+            || args.diff)
+    {
+        bail!(
+            "--test-fixtures requires a playbook file and cannot be combined with --init, --dry, --diff, --repl, --resume, --start-at-task, or inspection modes"
+        );
+    }
+
     // Describes the DSL itself, not a playbook -- runs before project::load() (unlike
     // every other early-exit flag below) so it works with no project and no FILE, the
     // same way --help would.
@@ -562,6 +604,7 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
             audit_log: args.audit_log.clone(),
             project_root,
             dry: args.dry,
+            test_fixtures: None,
             diff: args.diff,
             quiet: false,
             auto_yes: false,
@@ -650,6 +693,14 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     let playbook: Playbook =
         serde_yaml::from_str(&content).with_context(|| format!("Invalid YAML in {file}"))?;
 
+    let test_fixtures = args
+        .test_fixtures
+        .as_ref()
+        .map(|path| load_test_fixtures(path))
+        .transpose()?
+        .map(std::sync::Arc::new);
+    let test_mode = test_fixtures.is_some();
+
     // Not resuming: the usual fresh baseline — vars_files: (in order) merged under inline
     // vars:. Resuming: the checkpoint's vars *entirely* replace this baseline (it already
     // reflects vars_files:/vars: from the original run) — see `PlayCheckpoint`. Also
@@ -700,8 +751,10 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     // `{{state.*}}` sees by default, same as any other var seeded before the playbook
     // starts.
     let data_path = data_path_for(&file_path);
-    for (k, v) in load_persisted_state(&data_path)? {
-        vars.insert(format!("state.{k}"), v);
+    if !test_mode {
+        for (k, v) in load_persisted_state(&data_path)? {
+            vars.insert(format!("state.{k}"), v);
+        }
     }
 
     let tag_filter: Option<Vec<&str>> = args
@@ -717,7 +770,7 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     // inspection or a run of a playbook that didn't opt in never touches the lock. The
     // The OS releases the advisory lock on every process exit, including the two JSON-mode
     // `process::exit(1)` paths that bypass Rust destructors.
-    let lock_guard = if playbook.single_instance && !args.dry {
+    let lock_guard = if playbook.single_instance && !args.dry && !test_mode {
         let guard = acquire_lock(&file_path, &playbook.name, playbook.lock_timeout)?;
         Some(guard)
     } else {
@@ -728,15 +781,20 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     let env = RunEnv {
         playbook_dir,
         playbook_name: playbook.name.clone(),
-        audit_log: args.audit_log.clone(),
+        audit_log: if test_mode {
+            None
+        } else {
+            args.audit_log.clone()
+        },
         project_root,
         dry: args.dry,
+        test_fixtures,
         diff: args.diff,
         quiet: ctx.output == OutputFormat::Json,
         auto_yes: args.yes,
         start_at: start_at_task,
-        state_path: Some(state_path),
-        data_path: Some(data_path),
+        state_path: (!test_mode).then_some(state_path),
+        data_path: (!test_mode).then_some(data_path),
         keep_checkpoint: args.keep_checkpoint,
         defer_state_persistence: false,
         ctx,
@@ -754,6 +812,19 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     );
     drop(lock_guard);
     result
+}
+
+fn load_test_fixtures(path: &Path) -> Result<HashMap<String, TaskFixture>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FixtureFile {
+        tasks: HashMap<String, TaskFixture>,
+    }
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("reading test fixtures {}", path.display()))?;
+    let fixture_file: FixtureFile = serde_yaml::from_str(&content)
+        .with_context(|| format!("parsing test fixtures {}", path.display()))?;
+    Ok(fixture_file.tasks)
 }
 // ── Sample playbook ───────────────────────────────────────────────────────────
 

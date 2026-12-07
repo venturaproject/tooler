@@ -49,6 +49,7 @@ struct PlaybookSummary {
     name: String,
     description: Option<String>,
     task_count: usize,
+    modified_at: Option<String>,
     valid: bool,
     error: Option<String>,
 }
@@ -238,6 +239,7 @@ struct HistoryQueryParams {
     limit: Option<u32>,
     command: Option<String>,
     failed: Option<bool>,
+    playbook: Option<String>,
 }
 
 async fn list_history(
@@ -251,6 +253,7 @@ async fn list_history(
             limit: query.limit.unwrap_or(100).clamp(1, 1000),
             command: query.command.filter(|command| !command.is_empty()),
             failed: query.failed.unwrap_or(false),
+            playbook: query.playbook.filter(|playbook| !playbook.is_empty()),
         })
         .map_err(|error| {
             eprintln!("tooler web: could not read command history: {error:#}");
@@ -265,6 +268,11 @@ async fn list_history(
 async fn list_playbooks(State(state): State<Arc<WebState>>) -> Json<serde_json::Value> {
     let mut summaries = Vec::new();
     for entry in read_playbook_files(&state.playbooks_dir) {
+        let modified_at = std::fs::metadata(&entry.path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .map(chrono::DateTime::<chrono::Utc>::from)
+            .map(|modified| modified.to_rfc3339());
         let (name, description, task_count, valid, error) =
             match read_playbook(&entry.path).map(|pb| {
                 let name = pb.name;
@@ -286,6 +294,7 @@ async fn list_playbooks(State(state): State<Arc<WebState>>) -> Json<serde_json::
             name,
             description,
             task_count,
+            modified_at,
             valid,
             error,
         });
@@ -341,28 +350,10 @@ async fn lint_playbook(
     let findings = play::lint_playbook(&playbook, dir, &state.project_root, &state.context)
         .into_iter()
         .map(|finding| {
-            let message = finding.message;
-            let lower = message.to_lowercase();
-            let severity = if [
-                "will fail at runtime",
-                "not found",
-                "isn't configured",
-                "isn't defined",
-                "isn't set",
-                "no loop",
-                "shell injection",
-            ]
-            .iter()
-            .any(|marker| lower.contains(marker))
-            {
-                "error"
-            } else {
-                "recommendation"
-            };
             serde_json::json!({
                 "task": finding.task,
-                "message": message,
-                "severity": severity,
+                "message": finding.message,
+                "severity": finding.severity,
             })
         })
         .collect::<Vec<_>>();
@@ -604,7 +595,7 @@ mod tests {
         std::fs::create_dir(&playbooks_dir).unwrap();
         std::fs::write(
             playbooks_dir.join("demo.yml"),
-            "name: Demo\ndescription: Safe inspection\nparams:\n  env:\n    type: string\n    required: true\n    default: production\ntasks:\n  - name: print message\n    debug: hello\n",
+            "name: Demo\ndescription: Safe inspection\nparams:\n  env:\n    type: string\n    required: true\n    default: production\ntasks:\n  - name: print message\n    debug: '{{missing}}'\n",
         )
         .unwrap();
         std::fs::write(playbooks_dir.join("broken.yml"), "name: Broken\ntasks: [\n").unwrap();
@@ -628,6 +619,7 @@ mod tests {
             .unwrap();
         assert_eq!(demo["name"], "Demo");
         assert_eq!(demo["task_count"], 1);
+        assert!(demo["modified_at"].as_str().is_some());
         assert_eq!(
             list["project_root"],
             directory.path().to_string_lossy().as_ref()
@@ -656,6 +648,7 @@ mod tests {
             .await
             .unwrap();
         assert!(lint["findings"].is_array());
+        assert_eq!(lint["findings"][0]["severity"], "recommendation");
     }
 
     #[cfg(unix)]

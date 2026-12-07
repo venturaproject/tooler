@@ -5,6 +5,7 @@ type Playbook = {
   name: string;
   description?: string;
   task_count: number;
+  modified_at?: string;
   valid: boolean;
   error?: string;
   file_name: string;
@@ -29,11 +30,12 @@ type Parameter = {
   required: boolean;
 };
 
-type Finding = { task: string; message: string; severity: "error" | "recommendation" };
+type Finding = { task: string; message: string; severity: "error" | "warning" | "recommendation" };
 type RunRecord = {
   id: number;
   started_at: string;
   command: string;
+  playbook?: string;
   outcome: "success" | "failed";
   duration_ms: number;
 };
@@ -71,6 +73,7 @@ export function App() {
   const [retryCount, setRetryCount] = useState(0);
   const [treeExpanded, setTreeExpanded] = useState(false);
   const [treeRevision, setTreeRevision] = useState(0);
+  const [flowView, setFlowView] = useState(false);
   const [view, setView] = useState<"playbooks" | "history">("playbooks");
 
   useEffect(() => {
@@ -256,6 +259,14 @@ export function App() {
                 <div>
                   <h1>{current.name}</h1>
                   <p className="description">{current.description || "No description provided."}</p>
+                  {current.modified_at && (
+                    <p className="modified-at">
+                      Last modified <time dateTime={current.modified_at}>
+                        {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+                          .format(new Date(current.modified_at))}
+                      </time>
+                    </p>
+                  )}
                 </div>
                 <button className="primary-button" onClick={lint}>Run lint check <span>↗</span></button>
               </div>
@@ -280,7 +291,9 @@ export function App() {
                   <div className="panel-heading"><div><div className="eyebrow">STATIC ANALYSIS</div><h2>{findings.length ? `${findings.length} finding${findings.length === 1 ? "" : "s"}` : "No findings"}</h2></div><span className="check-icon">{findings.length ? "!" : "✓"}</span></div>
                   {findings.length > 0 ? findings.map((finding, index) => (
                     <div className={`finding ${finding.severity}`} key={`${finding.task}-${index}`}>
-                      <div className="finding-heading"><span className={`severity-badge ${finding.severity}`}>{finding.severity === "error" ? "ERROR" : "SUGGESTION"}</span>
+                      <div className="finding-heading"><span className={`severity-badge ${finding.severity}`}>
+                        {finding.severity === "error" ? "ERROR" : finding.severity === "warning" ? "WARNING" : "SUGGESTION"}
+                      </span>
                         {taskAnchors.has(finding.task)
                           ? <a href={`#task-${taskAnchors.get(finding.task)}`}>{finding.task}</a>
                           : <strong>{finding.task}</strong>}
@@ -292,11 +305,17 @@ export function App() {
               )}
               <div className="section-heading">
                 <div><div className="eyebrow">TASK FLOW</div><h2>Defined steps</h2></div>
-                <div className="task-heading-actions"><span className="muted">{current.task_count} top-level tasks</span>
-                  {tasks.some((task) => hasNestedTasks(task)) && <button className="text-button" onClick={() => { setTreeExpanded((expanded) => !expanded); setTreeRevision((revision) => revision + 1); }}>{treeExpanded ? "Collapse all" : "Expand all"}</button>}
+                <div className="task-heading-actions">
+                  <span className="muted">{current.task_count} top-level tasks</span>
+                  <button className="text-button" onClick={() => setFlowView((value) => !value)} aria-pressed={flowView}>
+                    {flowView ? "Tree view" : "Flow view"}
+                  </button>
+                  {!flowView && tasks.some((task) => hasNestedTasks(task)) && <button className="text-button" onClick={() => { setTreeExpanded((expanded) => !expanded); setTreeRevision((revision) => revision + 1); }}>{treeExpanded ? "Collapse all" : "Expand all"}</button>}
                 </div>
               </div>
-              <div className="task-list">{tasks.map((task, index) => <TaskCard key={`${task.name}-${index}`} task={task} index={index} path={`${index + 1}`} expandAll={treeExpanded} revision={treeRevision} />)}</div>
+              {flowView
+                ? <TaskFlow tasks={tasks} />
+                : <div className="task-list">{tasks.map((task, index) => <TaskCard key={`${task.name}-${index}`} task={task} index={index} path={`${index + 1}`} expandAll={treeExpanded} revision={treeRevision} />)}</div>}
               <div className="safe-note bottom-note">This console only inspects playbooks. No tasks, shell commands, or remote actions are executed.</div>
             </>
           )}
@@ -310,6 +329,7 @@ function RunHistoryView() {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [filter, setFilter] = useState<"all" | "failed">("all");
   const [command, setCommand] = useState("all");
+  const [playbook, setPlaybook] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -321,13 +341,15 @@ function RunHistoryView() {
   }, []);
 
   const commands = [...new Set(runs.map((run) => run.command))].sort();
+  const playbooks = [...new Set(runs.flatMap((run) => run.playbook ? [run.playbook] : []))].sort();
   const visibleRuns = runs.filter((run) =>
     (filter === "all" || run.outcome === "failed") &&
-    (command === "all" || run.command === command),
+    (command === "all" || run.command === command) &&
+    (playbook === "all" || run.playbook === playbook),
   );
   const failedCount = runs.filter((run) => run.outcome === "failed").length;
   return (
-    <div className="history-view">
+      <div className="history-view">
       <div className="eyebrow">LOCAL ACTIVITY</div>
       <div className="title-row history-title">
         <div><h1>Run history</h1><p className="description">Recent Tooler command invocations on this device.</p></div>
@@ -348,6 +370,12 @@ function RunHistoryView() {
             {commands.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
+        <label className="command-filter">Playbook
+          <select value={playbook} onChange={(event) => setPlaybook(event.target.value)} aria-label="Filter by playbook">
+            <option value="all">All playbooks</option>
+            {playbooks.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
       </div>
       {loading && <div className="history-empty" role="status">Loading run history…</div>}
       {error && <div className="error-banner" role="alert">{error}<button onClick={() => window.location.reload()}>Reload</button></div>}
@@ -360,14 +388,14 @@ function RunHistoryView() {
             const date = new Date(run.started_at);
             return <article className="run-row" key={run.id}>
               <span className={`run-status ${run.outcome}`} aria-label={run.outcome}>{run.outcome === "success" ? "✓" : "!"}</span>
-              <div className="run-main"><strong>tooler {run.command}</strong><time dateTime={run.started_at}>{Number.isNaN(date.getTime()) ? run.started_at : date.toLocaleString()}</time></div>
+              <div className="run-main"><strong>tooler {run.command}{run.playbook ? ` · ${run.playbook}` : ""}</strong><time dateTime={run.started_at}>{Number.isNaN(date.getTime()) ? run.started_at : date.toLocaleString()}</time></div>
               <span className={`run-outcome ${run.outcome}`}>{run.outcome}</span>
               <span className="run-duration">{formatDuration(run.duration_ms)}</span>
             </article>;
           })}
         </div>
       )}
-      <p className="history-note">History stores command name, outcome, start time, and duration only. It does not include arguments, output, or task-level details.</p>
+      <p className="history-note">History stores command family, playbook filename when applicable, outcome, start time, and duration. It does not include arguments, output, project paths, or task-level details.</p>
     </div>
   );
 }
@@ -378,6 +406,40 @@ function formatDuration(durationMs: number): string {
 
 function hasNestedTasks(task: Task): boolean {
   return Boolean(task.block?.length || task.rescue?.length || task.always?.length || task.parallel?.length);
+}
+
+function TaskFlow({ tasks, label = "Task sequence" }: { tasks: Task[]; label?: string }) {
+  const branches = [
+    ["block", "Block", "block"],
+    ["rescue", "Rescue", "rescue"],
+    ["always", "Always", "always"],
+    ["parallel", "Parallel", "parallel"],
+  ] as const;
+  return (
+    <div className="flow-column" aria-label={label}>
+      {tasks.map((task, index) => {
+        const nested = branches.filter(([key]) => (task[key] ?? []).length > 0);
+        return (
+          <div className="flow-step" key={`${task.name}-${index}`}>
+            {index > 0 && <div className="flow-edge" aria-hidden="true">↓</div>}
+            <article className="flow-node">
+              <div className="flow-node-title"><span>{index + 1}</span><strong>{task.name}</strong></div>
+              <code>{task.action}</code>
+              {task.tags.length > 0 && <small>Tags: {task.tags.join(", ")}</small>}
+              {nested.length > 0 && <div className="flow-branches">
+                {nested.map(([key, title, className]) => (
+                  <section className={`flow-branch ${className}`} key={key} aria-label={`${title} branch`}>
+                    <h3>{title}</h3>
+                    <TaskFlow tasks={task[key] ?? []} label={`${title} tasks`} />
+                  </section>
+                ))}
+              </div>}
+            </article>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function TaskCard({ task, index, path, expandAll, revision }: { task: Task; index: number; path: string; expandAll: boolean; revision: number }) {

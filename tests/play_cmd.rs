@@ -20,6 +20,64 @@ fn last_line_json(out: &str) -> serde_json::Value {
 }
 
 #[test]
+fn fixture_test_mode_simulates_actions_and_blocks_unmocked_io() {
+    let (_cmd, dir) = tooler();
+    let playbook = dir.path().join("playbook.yml");
+    let fixtures = dir.path().join("fixtures.yml");
+    let marker = dir.path().join("must-not-exist.txt");
+    let marker_yaml = serde_json::to_string(&marker.display().to_string()).unwrap();
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"name: Fixture test
+tasks:
+  - name: fake request
+    http:
+      url: http://127.0.0.1:1/
+    register: response
+  - name: verify response
+    assert: "{{{{response}}}} == hello"
+  - name: simulate local write
+    write_file:
+      path: {marker_yaml}
+      content: should not be written
+"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &fixtures,
+        "tasks:\n  fake request:\n    result: hello\n  simulate local write:\n    result: ignored\n",
+    )
+    .unwrap();
+
+    let out = stdout_of(
+        tooler_in(dir.path())
+            .args([
+                "--output",
+                "json",
+                "play",
+                "playbook.yml",
+                "--test-fixtures",
+                "fixtures.yml",
+            ])
+            .assert()
+            .success(),
+    );
+    let result: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(result["success"], true);
+    assert!(!marker.exists(), "test mode must not execute local writes");
+
+    std::fs::write(&fixtures, "tasks:\n  fake request:\n    result: hello\n").unwrap();
+
+    tooler_in(dir.path())
+        .args(["play", "playbook.yml", "--test-fixtures", "fixtures.yml"])
+        .assert()
+        .failure();
+    assert!(!marker.exists());
+}
+
+#[test]
 fn json_output_stays_a_single_document_when_run_prints_stdout() {
     let (mut cmd, dir) = tooler();
     std::fs::write(

@@ -14,7 +14,7 @@ fn open() -> Result<Connection> {
         .with_context(|| format!("opening history database {}", path.display()))?;
     connection.busy_timeout(Duration::from_secs(5))?;
     let schema_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if schema_version > 1 {
+    if schema_version > 2 {
         anyhow::bail!(
             "history database schema version {schema_version} is newer than this tooler supports"
         );
@@ -26,12 +26,18 @@ fn open() -> Result<Connection> {
              started_at TEXT NOT NULL,
              command TEXT NOT NULL,
              outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
-             duration_ms INTEGER NOT NULL
+              duration_ms INTEGER NOT NULL,
+              playbook TEXT
          );
          CREATE INDEX IF NOT EXISTS runs_started_at_idx ON runs(started_at DESC);",
     )?;
-    if schema_version == 0 {
-        connection.pragma_update(None, "user_version", 1)?;
+    match schema_version {
+        0 => connection.pragma_update(None, "user_version", 2)?,
+        1 => {
+            connection.execute("ALTER TABLE runs ADD COLUMN playbook TEXT", [])?;
+            connection.pragma_update(None, "user_version", 2)?;
+        }
+        _ => {}
     }
     set_private_permissions(&path)?;
     Ok(connection)
@@ -49,15 +55,22 @@ fn set_private_permissions(_path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-pub fn record(command: &str, success: bool, duration: Duration) -> Result<()> {
+pub fn record(
+    command: &str,
+    success: bool,
+    duration: Duration,
+    playbook: Option<&str>,
+) -> Result<()> {
     let connection = open()?;
     connection.execute(
-        "INSERT INTO runs (started_at, command, outcome, duration_ms) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO runs (started_at, command, outcome, duration_ms, playbook)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             chrono::Utc::now().to_rfc3339(),
             command,
             if success { "success" } else { "failed" },
             duration.as_millis().min(i64::MAX as u128) as i64,
+            playbook,
         ],
     )?;
     connection.execute(
@@ -71,6 +84,7 @@ pub struct HistoryArgs {
     pub limit: u32,
     pub command: Option<String>,
     pub failed: bool,
+    pub playbook: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,6 +94,8 @@ pub struct RunRecord {
     pub command: String,
     pub outcome: String,
     pub duration_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playbook: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -87,6 +103,7 @@ pub struct ListHistoryQuery {
     pub limit: u32,
     pub command: Option<String>,
     pub failed: bool,
+    pub playbook: Option<String>,
 }
 
 pub trait HistoryReadRepository: Send + Sync {
@@ -107,22 +124,57 @@ impl HistoryReadRepository for SqliteHistoryReadRepository {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .with_context(|| format!("opening history database {} read-only", path.display()))?;
-        let mut statement = connection.prepare(
-            "SELECT id, started_at, command, outcome, duration_ms FROM runs
-             WHERE (?1 IS NULL OR command = ?1) AND (?2 = 0 OR outcome = 'failed')
-             ORDER BY id DESC LIMIT ?3",
-        )?;
-        let rows =
-            statement.query_map(params![query.command, query.failed, query.limit], |row| {
-                Ok(RunRecord {
-                    id: row.get(0)?,
-                    started_at: row.get(1)?,
-                    command: row.get(2)?,
-                    outcome: row.get(3)?,
-                    duration_ms: row.get(4)?,
-                })
-            })?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        let schema_version: i64 =
+            connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if schema_version > 2 {
+            anyhow::bail!(
+                "history database schema version {schema_version} is newer than this tooler supports"
+            );
+        }
+        let sql = if schema_version < 2 {
+            "SELECT id, started_at, command, outcome, duration_ms, NULL FROM runs
+             WHERE (?1 IS NULL OR command = ?1)
+               AND (?2 = 0 OR outcome = 'failed')
+             ORDER BY id DESC LIMIT ?3"
+        } else {
+            "SELECT id, started_at, command, outcome, duration_ms, playbook FROM runs
+             WHERE (?1 IS NULL OR command = ?1)
+               AND (?2 = 0 OR outcome = 'failed')
+               AND (?3 IS NULL OR playbook = ?3)
+             ORDER BY id DESC LIMIT ?4"
+        };
+        let mut statement = connection.prepare(sql)?;
+        let runs = if schema_version < 2 {
+            statement
+                .query_map(params![query.command, query.failed, query.limit], |row| {
+                    Ok(RunRecord {
+                        id: row.get(0)?,
+                        started_at: row.get(1)?,
+                        command: row.get(2)?,
+                        outcome: row.get(3)?,
+                        duration_ms: row.get(4)?,
+                        playbook: row.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        } else {
+            statement
+                .query_map(
+                    params![query.command, query.failed, query.playbook, query.limit],
+                    |row| {
+                        Ok(RunRecord {
+                            id: row.get(0)?,
+                            started_at: row.get(1)?,
+                            command: row.get(2)?,
+                            outcome: row.get(3)?,
+                            duration_ms: row.get(4)?,
+                            playbook: row.get(5)?,
+                        })
+                    },
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        Ok(runs)
     }
 }
 
@@ -146,6 +198,7 @@ pub fn list(args: HistoryArgs, ctx: &crate::context::Context) -> Result<()> {
         limit: args.limit,
         command: args.command,
         failed: args.failed,
+        playbook: args.playbook,
     })?;
     if ctx.output == crate::output::OutputFormat::Json {
         println!("{}", serde_json::json!({"runs": runs}));
@@ -153,13 +206,18 @@ pub fn list(args: HistoryArgs, ctx: &crate::context::Context) -> Result<()> {
         println!("No command history yet.");
     } else {
         println!(
-            "{:>5}  {:25} {:10} {:9} {:>10}",
-            "ID", "STARTED", "COMMAND", "OUTCOME", "DURATION"
+            "{:>5}  {:25} {:10} {:24} {:9} {:>10}",
+            "ID", "STARTED", "COMMAND", "PLAYBOOK", "OUTCOME", "DURATION"
         );
         for run in runs {
             println!(
-                "{:>5}  {:25} {:10} {:9} {:>7}ms",
-                run.id, run.started_at, run.command, run.outcome, run.duration_ms,
+                "{:>5}  {:25} {:10} {:24} {:9} {:>7}ms",
+                run.id,
+                run.started_at,
+                run.command,
+                run.playbook.as_deref().unwrap_or("-"),
+                run.outcome,
+                run.duration_ms,
             );
         }
     }

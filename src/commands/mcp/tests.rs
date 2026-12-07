@@ -214,8 +214,9 @@ fn every_cli_command_has_a_matching_mcp_tool() {
 #[test]
 fn every_play_cli_flag_has_a_matching_playmcpargs_field() {
     // Flags with no meaningful single-call MCP equivalent (--repl is an interactive
-    // session), or that are global/handled elsewhere (--output/--profile).
-    let exempt = ["repl", "output", "profile"];
+    // session; --test-fixtures is a local CLI-only simulation mode), or that are
+    // global/handled elsewhere (--output/--profile).
+    let exempt = ["repl", "test-fixtures", "output", "profile"];
 
     let cli = crate::cli::Cli::command();
     let play = cli.find_subcommand("play").expect("play subcommand exists");

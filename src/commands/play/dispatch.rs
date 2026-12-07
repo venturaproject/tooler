@@ -409,6 +409,37 @@ pub(crate) fn run_task_once(
         }
     }
 
+    if env.test_fixtures.is_some() && confirm_gate(task) == Some(false) {
+        bail!(
+            "test mode: destructive task '{}' is missing its required confirm: true gate",
+            task.name
+        );
+    }
+
+    if let Some(fixtures) = &env.test_fixtures
+        && !fixture_safe_task(task)
+    {
+        let fixture = fixtures.get(&task.name).ok_or_else(|| {
+            anyhow!(
+                "test mode blocked task '{}': no fixture is defined; add it under tasks: in the fixture file",
+                task.name
+            )
+        })?;
+        if !fixture.success {
+            bail!("test fixture simulated failure for task '{}'", task.name);
+        }
+        if let Some(register) = &task.register {
+            vars.insert(register.clone(), fixture.result.clone());
+            for (field, value) in &fixture.registered {
+                vars.insert(format!("{register}.{field}"), value.clone());
+            }
+        }
+        if !env.quiet {
+            println!("  {} {} (fixture)", "SIMULATED".yellow().bold(), task.name);
+        }
+        return Ok(());
+    }
+
     if let Some(msg) = &task.debug {
         println!("  {} {}", "ℹ".cyan().bold(), render(msg, vars));
         return Ok(());
@@ -416,6 +447,15 @@ pub(crate) fn run_task_once(
 
     if let Some(msg) = &task.confirm {
         let rendered = render(msg, vars);
+        if env.test_fixtures.is_some() {
+            if !env.quiet {
+                println!(
+                    "  {} {rendered} (test mode — auto-confirmed)",
+                    "?".cyan().bold()
+                );
+            }
+            return Ok(());
+        }
         if env.dry {
             if !env.quiet {
                 println!(
@@ -2044,6 +2084,7 @@ pub(crate) fn run_task_once(
                 audit_log: env.audit_log.clone(),
                 project_root: env.project_root.clone(),
                 dry: env.dry,
+                test_fixtures: env.test_fixtures.clone(),
                 diff: env.diff,
                 quiet: env.quiet,
                 auto_yes: env.auto_yes,
@@ -2094,6 +2135,23 @@ pub(crate) fn run_task_once(
          mail, mail_check, git_summary, git_changelog, gh_prs)",
         task.name
     );
+}
+
+/// Only control-flow and in-memory actions may execute directly in fixture mode.
+/// Everything else (including local writes and reads that could block or disclose data)
+/// must have an explicit fixture.
+fn fixture_safe_task(task: &Task) -> bool {
+    task.debug.is_some()
+        || task.assert.is_some()
+        || task.set_fact.is_some()
+        || task.confirm.is_some()
+        || task.include.is_some()
+        || task.include_vars.is_some()
+        || task.block.is_some()
+        || task.rescue.is_some()
+        || task.always.is_some()
+        || task.parallel.is_some()
+        || task.flush_handlers
 }
 
 /// Best-effort action label for a task, used only by `--audit-log` entries (see

@@ -13,6 +13,9 @@ pub struct HistoryArgs {
     /// Show only failed command invocations
     #[arg(long)]
     pub failed: bool,
+    /// Show playbook invocations for one playbook filename
+    #[arg(long)]
+    pub playbook: Option<String>,
 }
 
 pub fn run(args: HistoryArgs, ctx: &Context) -> Result<()> {
@@ -21,6 +24,7 @@ pub fn run(args: HistoryArgs, ctx: &Context) -> Result<()> {
             limit: args.limit,
             command: args.command,
             failed: args.failed,
+            playbook: args.playbook,
         },
         ctx,
     )

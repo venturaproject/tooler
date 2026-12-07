@@ -45,6 +45,15 @@ fn main() -> Result<()> {
         Commands::Mail(_) => Some("mail"),
         _ => None,
     };
+    let tracked_playbook = match &cli.command {
+        Commands::Play(args) => args.file.as_deref().and_then(|file| {
+            std::path::Path::new(file)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        }),
+        _ => None,
+    };
     let started = std::time::Instant::now();
     let result = match cli.command {
         Commands::Info(args) => commands::info::run(args, &ctx),
@@ -86,7 +95,12 @@ fn main() -> Result<()> {
         Commands::History(args) => commands::history::run(args, &ctx),
     };
     if let Some(command) = tracked_command
-        && let Err(error) = history::record(command, result.is_ok(), started.elapsed())
+        && let Err(error) = history::record(
+            command,
+            result.is_ok(),
+            started.elapsed(),
+            tracked_playbook.as_deref(),
+        )
     {
         eprintln!("tooler: could not record command history: {error:#}");
     }

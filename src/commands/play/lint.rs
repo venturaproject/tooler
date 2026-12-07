@@ -14,6 +14,15 @@ use std::path::Path;
 pub(crate) struct LintFinding {
     pub(crate) task: String,
     pub(crate) message: String,
+    pub(crate) severity: LintSeverity,
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LintSeverity {
+    Error,
+    Warning,
+    Recommendation,
 }
 
 /// Register: source actions Check A treats as "untrusted" — a third-party API response,
@@ -277,6 +286,7 @@ pub(crate) fn check_d(
                         message: format!(
                             "notify: '{n}' matches no handler in handlers: -- this fails at runtime"
                         ),
+                        severity: LintSeverity::Error,
                     });
                 }
             }
@@ -286,6 +296,7 @@ pub(crate) fn check_d(
                     findings.push(LintFinding {
                         task: task.name.clone(),
                         message: format!("include: '{file}' resolves to no file"),
+                        severity: LintSeverity::Error,
                     });
                 }
             }
@@ -296,6 +307,7 @@ pub(crate) fn check_d(
                 findings.push(LintFinding {
                     task: task.name.clone(),
                     message: format!("include_vars: '{file}' not found"),
+                    severity: LintSeverity::Error,
                 });
             }
             for branch in [&task.block, &task.rescue, &task.always, &task.parallel]
@@ -328,6 +340,7 @@ pub(crate) fn check_d(
             findings.push(LintFinding {
                 task: format!("vars_files: {vf}"),
                 message: format!("vars_files: '{vf}' not found -- vars from it won't be available"),
+                severity: LintSeverity::Error,
             });
         }
     }
@@ -365,6 +378,7 @@ pub(crate) fn lint_tasks(
                                 message: format!(
                                     "{{{{{token}}}}} referenced but this task has no loop:"
                                 ),
+                                severity: LintSeverity::Error,
                             });
                         }
                         continue;
@@ -387,6 +401,7 @@ pub(crate) fn lint_tasks(
                                         "{{{{{token}}}}} references a secret that isn't set -- \
                                          tooler config set secret.{profile}.{key} <value> (or secret_set: in a playbook)"
                                     ),
+                                    severity: LintSeverity::Warning,
                                 }),
                                 // Keychain unavailable in this environment -- not the
                                 // playbook's fault, don't flag it as a playbook problem.
@@ -404,6 +419,7 @@ pub(crate) fn lint_tasks(
                             message: format!(
                                 "{{{{{token}}}}} isn't defined by any earlier vars:/vars_files:/register:/set_fact: in this playbook — possible typo (or set by --var/--vars-file at run time, which --lint can't see)"
                             ),
+                            severity: LintSeverity::Recommendation,
                         });
                     }
                 }
@@ -423,6 +439,7 @@ pub(crate) fn lint_tasks(
                              source and reaches run:/ssh:/fleet: without | quote — possible \
                              shell injection"
                         ),
+                        severity: LintSeverity::Warning,
                     });
                 }
             }
@@ -438,6 +455,7 @@ pub(crate) fn lint_tasks(
                         message: format!(
                             "server: '{name}' isn't a configured server profile -- tooler server add {name} ..."
                         ),
+                        severity: LintSeverity::Error,
                     });
                 }
                 ProfileRef::Mail(name) if !ctx.config.mail.contains_key(name) => {
@@ -446,6 +464,7 @@ pub(crate) fn lint_tasks(
                         message: format!(
                             "server: '{name}' isn't a configured mail profile -- tooler config set mail.{name}.host ..."
                         ),
+                        severity: LintSeverity::Error,
                     });
                 }
                 ProfileRef::Group(name) if !ctx.config.group.contains_key(name) => {
@@ -454,6 +473,7 @@ pub(crate) fn lint_tasks(
                         message: format!(
                             "group: '{name}' isn't a configured group -- tooler group add {name} ..."
                         ),
+                        severity: LintSeverity::Error,
                     });
                 }
                 _ => {}
