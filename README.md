@@ -69,12 +69,12 @@ PowerShell installer (user-local, verifies SHA256 before installing):
 irm https://raw.githubusercontent.com/venturaproject/tooler/main/install.ps1 | iex
 ```
 
-Set `$env:TOOLER_VERSION = 'v1.0.5'` before running it to install a pinned version.
+Set `$env:TOOLER_VERSION = 'v1.0.6'` before running it to install a pinned version.
 
 To install a specific version:
 
 ```sh
-TOOLER_VERSION=v1.0.5 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
+TOOLER_VERSION=v1.0.6 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
 ```
 
 ### Option 2 — cargo (requires Rust)
