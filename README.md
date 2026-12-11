@@ -69,12 +69,12 @@ PowerShell installer (user-local, verifies SHA256 before installing):
 irm https://raw.githubusercontent.com/venturaproject/tooler/main/install.ps1 | iex
 ```
 
-Set `$env:TOOLER_VERSION = 'v1.0.4'` before running it to install a pinned version.
+Set `$env:TOOLER_VERSION = 'v1.0.5'` before running it to install a pinned version.
 
 To install a specific version:
 
 ```sh
-TOOLER_VERSION=v1.0.4 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
+TOOLER_VERSION=v1.0.5 curl -fsSL https://raw.githubusercontent.com/venturaproject/tooler/main/install.sh | sh
 ```
 
 ### Option 2 — cargo (requires Rust)
@@ -750,6 +750,7 @@ Every task's fields (and every action's own `{...}` spec, like `mail: {...}`/`db
 | `cron: {server, add / remove / list, confirm}` | Manage a remote crontab (exactly one of add/remove/list); `add`/`remove` require `confirm: true` |
 | `mail: {server/host/port/user/password, to, cc, bcc, subject, body, html, attachments}` | Send an email over SMTP, optionally with local file attachments |
 | `mail_check: {server, folder, unseen_only, limit, include_body, mark_seen}` | Read a mail profile's inbox over IMAP and capture the messages |
+| `gmail: {profile, action, ...}` | Search/read/send Gmail messages and manage labels with the Gmail REST API |
 
 `run:` executes through the operating system's native command interpreter: `sh` on Unix and
 `cmd.exe` on Windows. Shell syntax and environment-variable notation therefore follow the
@@ -939,6 +940,62 @@ tasks:
 ```
 
 `mail_check:` reads a mail profile's inbox over IMAP — unseen messages by default. `register:` (if set) captures a JSON array of `{uid, from, subject, date}` (plus `body` if `include_body: true`) — the same `loop: {from: "{{reg}}"}`-chainable convention `db_query:`/`scrape:` already use. `mark_seen: true` flags fetched messages `\Seen` afterward, so a later run's unseen-only search doesn't reprocess them — the idempotency primitive for "check inbox → act → don't act twice". Profile-only: `server:` is required, no inline host/user/password.
+
+`gmail:` uses the Gmail API and an OAuth profile (the OAuth client secret and rotating tokens stay in the OS keychain). Configure the Google OAuth client in Google Cloud, enable the Gmail API, and set a loopback redirect URI if required by the client type. Set that profile's authorization URL to `https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent`, token URL to `https://oauth2.googleapis.com/token`, client ID and client secret, then authorize with:
+
+```sh
+tooler --profile gmail oauth login \
+  --scope https://www.googleapis.com/auth/gmail.modify \
+  --scope https://www.googleapis.com/auth/gmail.send
+```
+
+`profile.gmail.client_secret` is stored in the OS keychain. Do not commit the downloaded
+`client_secret_*.json`, paste its contents into a playbook, or share it in support logs.
+Google Desktop OAuth clients are the simplest fit for Tooler's loopback PKCE callback.
+See the [Gmail playbook guide](docs/gmail-playbooks.md) for credential setup, action
+semantics, safety gates, and complete examples.
+
+`gmail.modify` permits search/read and label/read-state changes; `gmail.send` permits sending and replying. The account may need to be listed as a test user on an OAuth consent screen still in testing. `action: search` accepts Gmail search syntax in `query:` and registers the API result; `action: get` requires `message_id:` and can include decoded plain-text `body:` content in its result (HTML-only messages are converted to readable text). `action: labels` lists label IDs. `action: modify` uses `add_labels:`/`remove_labels:` (remove `INBOX` to archive, remove `UNREAD` to mark read). `action: trash` moves a message to Gmail's recoverable Trash. `action: send` uses `to:`, `subject:`, and `body:`. `action: reply` requires `message_id:` and `body:`; it sends to `Reply-To` (or `From` if absent), preserves the original thread, and does not reply-all. Sending, replying, modifying, and trashing require `confirm: true` inside the `gmail:` mapping; message content is only captured with `register:` and never printed by the task. Permanent deletion is not supported.
+
+```yaml
+tasks:
+  - name: Find recent receipts
+    gmail:
+      profile: gmail
+      action: search
+      query: 'from:receipts@example.com newer_than:7d'
+      limit: 20
+    register: found
+  - name: Read first result
+    gmail:
+      profile: gmail
+      action: get
+      message_id: "{{found | json:messages[0].id}}"
+      include_body: true
+    register: receipt
+  - name: Archive a message
+    gmail:
+      profile: gmail
+      action: modify
+      message_id: "{{found | json:messages[0].id}}"
+      remove_labels: [INBOX]
+      confirm: true
+  - name: Send a summary
+    gmail:
+      profile: gmail
+      action: send
+      to: "{{report_to}}"
+      subject: "Receipt review"
+      body: "The matching receipt was reviewed."
+      confirm: true
+  - name: Reply to a message
+    gmail:
+      profile: gmail
+      action: reply
+      message_id: "{{found | json:messages[0].id}}"
+      body: "Thanks, I have received your message."
+      confirm: true
+```
 
 `db_exec:` runs a single guarded INSERT/UPDATE/DELETE statement — see [`tooler db exec`](#tooler-db) for the same DML-only restriction and connection-field shape as `db_query:`. Unlike every other action in this table, it **requires `confirm: true` written directly in the task** — omitting it fails the task outright rather than silently skipping, so a write is never accidental and is always visible in a diff/code review.
 

@@ -78,6 +78,78 @@ tasks:
 }
 
 #[test]
+fn gmail_send_requires_explicit_confirmation_before_oauth_or_network() {
+    let (_cmd, dir) = tooler();
+    std::fs::write(
+        dir.path().join("playbook.yml"),
+        "name: Gmail send safety\ntasks:\n  - name: send mail\n    gmail:\n      profile: gmail\n      action: send\n      to: someone@example.com\n      subject: hello\n      body: test\n",
+    )
+    .unwrap();
+
+    let assert = tooler_in(dir.path())
+        .args(["play", "playbook.yml"])
+        .assert()
+        .failure();
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&assert.get_output().stdout),
+        String::from_utf8_lossy(&assert.get_output().stderr)
+    );
+    assert!(
+        output.contains("requires confirm: true"),
+        "output was: {output}"
+    );
+}
+
+#[test]
+fn gmail_trash_requires_explicit_confirmation_before_oauth_or_network() {
+    let (_cmd, dir) = tooler();
+    std::fs::write(
+        dir.path().join("playbook.yml"),
+        "name: Gmail trash safety\ntasks:\n  - name: trash mail\n    gmail:\n      profile: gmail\n      action: trash\n      message_id: abc123\n",
+    )
+    .unwrap();
+
+    let assert = tooler_in(dir.path())
+        .args(["play", "playbook.yml"])
+        .assert()
+        .failure();
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&assert.get_output().stdout),
+        String::from_utf8_lossy(&assert.get_output().stderr)
+    );
+    assert!(
+        output.contains("requires confirm: true"),
+        "output was: {output}"
+    );
+}
+
+#[test]
+fn gmail_reply_requires_explicit_confirmation_before_oauth_or_network() {
+    let (_cmd, dir) = tooler();
+    std::fs::write(
+        dir.path().join("playbook.yml"),
+        "name: Gmail reply safety\ntasks:\n  - name: reply to mail\n    gmail:\n      profile: gmail\n      action: reply\n      message_id: abc123\n      body: thanks\n",
+    )
+    .unwrap();
+
+    let assert = tooler_in(dir.path())
+        .args(["play", "playbook.yml"])
+        .assert()
+        .failure();
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&assert.get_output().stdout),
+        String::from_utf8_lossy(&assert.get_output().stderr)
+    );
+    assert!(
+        output.contains("requires confirm: true"),
+        "output was: {output}"
+    );
+}
+
+#[test]
 fn json_output_stays_a_single_document_when_run_prints_stdout() {
     let (mut cmd, dir) = tooler();
     std::fs::write(

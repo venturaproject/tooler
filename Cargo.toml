@@ -1,6 +1,6 @@
 [package]
 name = "tooler"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2024"
 rust-version = "1.89"
 description = "A modular CLI toolkit"

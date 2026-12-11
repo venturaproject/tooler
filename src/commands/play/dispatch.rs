@@ -2021,6 +2021,38 @@ pub(crate) fn run_task_once(
         return Ok(());
     }
 
+    if let Some(spec) = &task.gmail {
+        let action = spec.action.as_str();
+        if matches!(action, "send" | "reply" | "modify" | "trash") && !spec.confirm {
+            bail!(
+                "gmail: action '{action}' requires confirm: true (task '{}')",
+                task.name
+            );
+        }
+        let output = if !env.dry {
+            execute_gmail(spec, vars, env)?
+        } else {
+            String::new()
+        };
+        if let Some(register) = &task.register
+            && !env.dry
+        {
+            vars.insert(register.clone(), output);
+        }
+        if !env.quiet {
+            println!(
+                "  {} Gmail {}",
+                if env.dry {
+                    "→".bold()
+                } else {
+                    "✓ ok".green().bold()
+                },
+                action
+            );
+        }
+        return Ok(());
+    }
+
     if let Some(spec) = &task.include {
         let rendered = render(spec.file(), vars);
         let include_path = resolve_include_path(&rendered, env)?;
@@ -2132,7 +2164,7 @@ pub(crate) fn run_task_once(
          logs_tail, logs_grep, ps_list, ps_kill, stat, include, assert, block, parallel, \
          debug, confirm, set_fact, include_vars, state_set, sync_db, sync_files, write_file, \
          template, read_csv, write_csv, db_query, db_exec, db_load, secret_set, deploy, upload, cron, \
-         mail, mail_check, git_summary, git_changelog, gh_prs)",
+          mail, mail_check, gmail, git_summary, git_changelog, gh_prs)",
         task.name
     );
 }
@@ -2202,6 +2234,11 @@ pub(crate) fn confirm_gate(task: &Task) -> Option<bool> {
             return Some(s.is_confirmed());
         }
     }
+    if let Some(s) = &task.gmail
+        && matches!(s.action.as_str(), "send" | "reply" | "modify" | "trash")
+    {
+        return Some(s.confirm);
+    }
     None
 }
 
@@ -2259,6 +2296,7 @@ pub(crate) fn task_action_label(task: &Task) -> &'static str {
         cron,
         mail,
         mail_check,
+        gmail,
         git_summary,
         git_changelog,
         gh_prs,

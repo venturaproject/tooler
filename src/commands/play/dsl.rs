@@ -452,6 +452,9 @@ pub(crate) struct Task {
     /// `loop: {from: "{{reg}}"}`-chainable convention as `db_query:`/`scrape:`. See
     /// `MailCheckSpec`.
     pub(crate) mail_check: Option<MailCheckSpec>,
+    /// Read/send/manage messages through the Gmail REST API using an OAuth profile.
+    /// Sending and modifying labels require `confirm: true`.
+    pub(crate) gmail: Option<GmailSpec>,
     /// Run a single INSERT/UPDATE/DELETE statement against a database over SSH.
     /// Deliberately requires `confirm: true` in the YAML itself — never runs silently.
     /// See `DbExecSpec`.
@@ -1642,6 +1645,37 @@ pub(crate) struct MailCheckSpec {
     /// read-only default and `db exec`'s `confirm:` gate already establish.
     #[serde(default)]
     pub(crate) mark_seen: bool,
+}
+
+/// Gmail API operation. Use `search`, `get`, `send`, `reply`, `modify`, `trash`, or `labels`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GmailSpec {
+    /// OAuth profile configured with Google's authorization and token endpoints.
+    pub(crate) profile: String,
+    /// Operation: search, get, send, modify, or labels.
+    pub(crate) action: String,
+    /// Required literally for send/modify operations.
+    #[serde(default)]
+    pub(crate) confirm: bool,
+    #[serde(default)]
+    pub(crate) query: Option<String>,
+    #[serde(default)]
+    pub(crate) message_id: Option<String>,
+    #[serde(default)]
+    pub(crate) limit: u32,
+    #[serde(default)]
+    pub(crate) include_body: bool,
+    #[serde(default)]
+    pub(crate) to: Option<String>,
+    #[serde(default)]
+    pub(crate) subject: Option<String>,
+    #[serde(default)]
+    pub(crate) body: Option<String>,
+    #[serde(default)]
+    pub(crate) add_labels: Vec<String>,
+    #[serde(default)]
+    pub(crate) remove_labels: Vec<String>,
 }
 
 pub(crate) fn default_mail_folder() -> String {

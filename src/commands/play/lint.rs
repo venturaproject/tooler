@@ -37,6 +37,8 @@ pub(crate) fn tainted_source_action(task: &Task) -> Option<&'static str> {
         Some("db_query")
     } else if task.mail_check.is_some() {
         Some("mail_check")
+    } else if task.gmail.is_some() {
+        Some("gmail")
     } else {
         None
     }
