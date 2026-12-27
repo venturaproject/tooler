@@ -88,6 +88,7 @@ impl ToolerMcp {
         push_opt(&mut argv, "--skip-tags", &args.skip_tags);
         push_flag(&mut argv, "--init", args.init);
         push_flag(&mut argv, "--yes", args.yes);
+        push_flag(&mut argv, "--approve", args.approve);
         push_flag(&mut argv, "--notes", args.notes);
         push_opt(&mut argv, "--start-at-task", &args.start_at_task);
         push_flag(&mut argv, "--resume", args.resume);

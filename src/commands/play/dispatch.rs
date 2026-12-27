@@ -416,6 +416,10 @@ pub(crate) fn run_task_once(
         );
     }
 
+    for server in task_server_targets(task, vars, env.ctx) {
+        env.policy.check_server(&server)?;
+    }
+
     if let Some(fixtures) = &env.test_fixtures
         && !fixture_safe_task(task)
     {
@@ -438,6 +442,13 @@ pub(crate) fn run_task_once(
             println!("  {} {} (fixture)", "SIMULATED".yellow().bold(), task.name);
         }
         return Ok(());
+    }
+
+    if (env.require_approval || env.policy.require_approval)
+        && confirm_gate(task) == Some(true)
+        && !env.dry
+    {
+        request_task_approval(task, env)?;
     }
 
     if let Some(msg) = &task.debug {
@@ -2120,6 +2131,8 @@ pub(crate) fn run_task_once(
                 diff: env.diff,
                 quiet: env.quiet,
                 auto_yes: env.auto_yes,
+                require_approval: env.require_approval,
+                policy: env.policy.clone(),
                 start_at: None,
                 state_path: None,
                 data_path: None,
@@ -2167,6 +2180,42 @@ pub(crate) fn run_task_once(
           mail, mail_check, gmail, git_summary, git_changelog, gh_prs)",
         task.name
     );
+}
+
+/// Adds a runtime approval boundary on top of a playbook's explicit `confirm: true`
+/// safety gate. The prompt names the action/task but does not render arguments, which
+/// may contain secrets or untrusted data.
+pub(crate) fn request_task_approval(task: &Task, env: &RunEnv) -> Result<()> {
+    if env.auto_yes {
+        if !env.quiet {
+            println!(
+                "  {} approved via --yes: {} ({})",
+                "?".cyan().bold(),
+                task.name,
+                task_action_label(task)
+            );
+        }
+        return Ok(());
+    }
+    let prompt = format!(
+        "Approve destructive task '{}' ({})?",
+        task.name,
+        task_action_label(task)
+    );
+    if env.quiet {
+        bail!("{prompt} requires --yes when running non-interactively");
+    }
+    print!("  {} {prompt} [y/N] ", "?".cyan().bold());
+    std::io::Write::flush(&mut std::io::stdout()).ok();
+    let mut input = String::new();
+    std::io::stdin()
+        .read_line(&mut input)
+        .context("failed to read task approval from stdin")?;
+    if matches!(input.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        bail!("aborted before destructive task '{}'", task.name);
+    }
 }
 
 /// Only control-flow and in-memory actions may execute directly in fixture mode.

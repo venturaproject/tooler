@@ -160,6 +160,8 @@ fn dry_env(ctx: &Context) -> RunEnv<'_> {
         diff: false,
         quiet: true,
         auto_yes: false,
+        require_approval: false,
+        policy: PlayPolicy::default(),
         start_at: None,
         state_path: None,
         data_path: None,
@@ -1140,6 +1142,52 @@ fn confirm_succeeds_with_auto_yes_without_prompting() {
         ..Default::default()
     };
     assert!(run_task_once(&task, &mut vars, &mut include_stack, &env).is_ok());
+}
+
+#[test]
+fn runtime_approval_requires_yes_in_non_interactive_mode() {
+    let ctx = Context::new(
+        OutputFormat::Json,
+        "default".to_string(),
+        crate::config::Config::default(),
+    );
+    let env = RunEnv {
+        dry: false,
+        require_approval: true,
+        ..dry_env(&ctx)
+    };
+    let task = Task {
+        name: "restart service".to_string(),
+        systemd_restart: Some(
+            serde_yaml::from_str("server: web1\nunit: nginx\nconfirm: true\n").unwrap(),
+        ),
+        ..Default::default()
+    };
+    let err = request_task_approval(&task, &env).unwrap_err();
+    assert!(err.to_string().contains("requires --yes"));
+}
+
+#[test]
+fn runtime_approval_accepts_yes_mode_without_prompting() {
+    let ctx = Context::new(
+        OutputFormat::Json,
+        "default".to_string(),
+        crate::config::Config::default(),
+    );
+    let env = RunEnv {
+        dry: false,
+        auto_yes: true,
+        require_approval: true,
+        ..dry_env(&ctx)
+    };
+    let task = Task {
+        name: "restart service".to_string(),
+        systemd_restart: Some(
+            serde_yaml::from_str("server: web1\nunit: nginx\nconfirm: true\n").unwrap(),
+        ),
+        ..Default::default()
+    };
+    assert!(request_task_approval(&task, &env).is_ok());
 }
 
 #[test]

@@ -273,6 +273,10 @@ pub(crate) struct PlayMcpArgs {
     /// fails fast (never blocks) without this, since this MCP tool runs non-interactively.
     #[serde(default)]
     pub(crate) yes: bool,
+    /// Require a separate runtime approval boundary before every confirm-gated
+    /// destructive playbook task. Since MCP is non-interactive, pair with yes=true.
+    #[serde(default)]
+    pub(crate) approve: bool,
     /// Skip ahead to this top-level task name, treating every earlier task as already
     /// done. Mutually exclusive with resume.
     pub(crate) start_at_task: Option<String>,

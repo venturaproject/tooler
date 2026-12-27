@@ -22,6 +22,7 @@ mod filters;
 mod gmail_api;
 mod lint;
 mod mail;
+mod policy;
 mod repl;
 mod state;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub(crate) use filters::*;
 pub(crate) use gmail_api::*;
 pub(crate) use lint::*;
 pub(crate) use mail::*;
+pub(crate) use policy::*;
 pub(crate) use repl::*;
 pub(crate) use state::*;
 
@@ -94,6 +96,11 @@ pub struct PlayArgs {
     /// over MCP) — otherwise those tasks fail fast rather than block on stdin.
     #[arg(long)]
     pub yes: bool,
+
+    /// Ask for an additional interactive approval before each destructive task whose
+    /// YAML already declares `confirm: true`. `--yes` bypasses these prompts.
+    #[arg(long)]
+    pub approve: bool,
 
     /// Skip ahead to the named top-level task, treating every earlier task as already
     /// done (not run, not counted). A practical rerun-after-a-fix tool, not a full
@@ -409,6 +416,11 @@ pub(crate) struct RunEnv<'a> {
     /// From `--yes` — auto-confirms every `confirm:` task instead of prompting or (when
     /// `quiet`) failing fast.
     pub(crate) auto_yes: bool,
+    /// From `--approve` — require a runtime approval at the boundary of each
+    /// confirm-gated destructive action.
+    pub(crate) require_approval: bool,
+    /// Project-local execution policy loaded once for the top-level invocation.
+    pub(crate) policy: PlayPolicy,
     /// From `--start-at-task` — set only on the top-level run's own `RunEnv`, never
     /// copied into an `include:`'s `sub_env`, so the skip only ever applies to the
     /// outermost playbook's own task list (see `execute_playbook`). `--resume` also goes
@@ -571,6 +583,7 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
     }
 
     let (_, project_root) = project::load()?;
+    let policy = PlayPolicy::load(&project_root)?;
     let playbooks_dir = project_root.join("playbooks");
 
     if args.init {
@@ -610,6 +623,8 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
             diff: args.diff,
             quiet: false,
             auto_yes: false,
+            require_approval: false,
+            policy: policy.clone(),
             start_at: None,
             state_path: None,
             data_path: None,
@@ -794,6 +809,8 @@ pub fn run(args: PlayArgs, ctx: &Context) -> Result<()> {
         diff: args.diff,
         quiet: ctx.output == OutputFormat::Json,
         auto_yes: args.yes,
+        require_approval: args.approve,
+        policy,
         start_at: start_at_task,
         state_path: (!test_mode).then_some(state_path),
         data_path: (!test_mode).then_some(data_path),

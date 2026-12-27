@@ -229,6 +229,7 @@ fn every_play_cli_flag_has_a_matching_playmcpargs_field() {
         "init",
         "notes",
         "yes",
+        "approve",
         "start_at_task",
         "resume",
         "keep_checkpoint",
