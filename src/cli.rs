@@ -6,8 +6,8 @@ use crate::{
         group::GroupArgs, history::HistoryArgs, http::HttpArgs, info::InfoArgs, jobs::JobsArgs,
         json::JsonArgs, logs::LogsArgs, mail::MailArgs, mcp::McpArgs, monitor::MonitorArgs,
         oauth::OAuthArgs, play::PlayArgs, ps::PsArgs, report::ReportArgs, run::RunArgs,
-        scaffold::ScaffoldArgs, server::ServerArgs, ssh::SshArgs, stat::StatArgs,
-        systemd::SystemdArgs, task::TaskArgs, vault::VaultArgs, web::WebArgs,
+        scaffold::ScaffoldArgs, security::SecurityArgs, server::ServerArgs, ssh::SshArgs,
+        stat::StatArgs, systemd::SystemdArgs, task::TaskArgs, vault::VaultArgs, web::WebArgs,
     },
     output::OutputFormat,
 };
@@ -148,4 +148,7 @@ pub enum Commands {
 
     /// Start the local read-only React console for this project
     Web(WebArgs),
+
+    /// Run scope-bound, low-impact web security assessments
+    Security(SecurityArgs),
 }

@@ -43,6 +43,7 @@ fn main() -> Result<()> {
         Commands::Deploy(_) => Some("deploy"),
         Commands::Fleet(_) => Some("fleet"),
         Commands::Mail(_) => Some("mail"),
+        Commands::Security(_) => Some("security"),
         _ => None,
     };
     let tracked_playbook = match &cli.command {
@@ -93,6 +94,7 @@ fn main() -> Result<()> {
         Commands::Vault(args) => commands::vault::run(args, &ctx),
         Commands::Web(args) => commands::web::run(args, &ctx),
         Commands::History(args) => commands::history::run(args, &ctx),
+        Commands::Security(args) => commands::security::run(args, &ctx),
     };
     if let Some(command) = tracked_command
         && let Err(error) = history::record(

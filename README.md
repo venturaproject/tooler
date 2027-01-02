@@ -14,6 +14,7 @@
   - [tooler http](#tooler-http)
   - [tooler jobs](#tooler-jobs)
   - [tooler check](#tooler-check)
+  - [tooler security](#tooler-security)
   - [tooler monitor](#tooler-monitor)
   - [tooler history](#tooler-history)
   - [tooler oauth](#tooler-oauth)
@@ -314,6 +315,30 @@ tooler check port redis.internal 6379 --timeout 5
 ```
 
 Exit code is non-zero on failure — works well in scripts and CI.
+
+---
+
+### tooler security
+
+Run a low-impact web security posture assessment against exact URLs listed in an explicit scope file. It makes HTTP `HEAD` requests, does not follow redirects, checks security headers, and can make TCP connection checks for explicitly listed ports. It does not scan port ranges, exploit vulnerabilities, authenticate, or change the target. Findings are advisory and JSON output is designed for agent workflows.
+
+```yaml
+# security-scope.yml — only assess systems you are authorized to test
+name: Acme staging website
+targets:
+  - https://staging.example.com/
+  - https://docs.example.com/
+ports: [80, 443, 8443] # optional; checked only on the hosts above
+```
+
+```sh
+tooler security assess --scope security-scope.yml
+tooler security assess --scope security-scope.yml --timeout 5 --output json
+```
+
+Scope targets must be explicit HTTP(S) URLs without credentials, query strings, or fragments; wildcards are not supported. The scope is capped at 32 unique URLs. Redirects are reported but never followed, so a response cannot silently move the assessment to an out-of-scope host. A successful HTTPS request means the HTTP client accepted the server's certificate chain; it is not a full certificate audit. Review findings manually before treating them as vulnerabilities.
+
+`ports:` is optional and accepts at most 16 unique TCP port numbers (1–65535), never ranges. Each listed port is checked only against hosts in `targets:`; connections are sequential and use a 1-second timeout by default (`--port-timeout` can set 1–10 seconds). JSON includes an `exposed_ports` list per host for ports that accepted a TCP connection, plus `ports` with the full `open`/`closed_or_filtered` detail. Checks do not fingerprint services or attempt exploitation. Use this only for systems you are explicitly authorized to assess.
 
 ---
 

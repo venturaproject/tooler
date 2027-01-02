@@ -28,6 +28,7 @@ pub mod ps;
 pub mod report;
 pub mod run;
 pub mod scaffold;
+pub mod security;
 pub mod server;
 pub mod shell;
 pub mod ssh;

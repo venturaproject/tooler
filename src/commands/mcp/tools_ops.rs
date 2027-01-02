@@ -4,6 +4,31 @@ use super::*;
 #[tool_router(router = tool_router_ops, vis = "pub(crate)")]
 impl ToolerMcp {
     #[tool(
+        description = "Run a low-impact, scope-bound web security posture assessment. Reads \
+                       a human-authored YAML scope file, sends HTTP HEAD requests to its exact \
+                       URLs, and only checks explicitly listed TCP ports on those hosts. It \
+                       does not follow redirects, scan port ranges, exploit, authenticate, or \
+                       modify targets. Only use with explicit authorization.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = true)
+    )]
+    async fn tooler_security_assess(
+        &self,
+        Parameters(args): Parameters<SecurityAssessArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let mut argv = vec![
+            "security".to_string(),
+            "assess".to_string(),
+            "--scope".to_string(),
+            args.scope.clone(),
+            "--output".to_string(),
+            "json".to_string(),
+        ];
+        push_opt_num(&mut argv, "--timeout", args.timeout);
+        push_opt_num(&mut argv, "--port-timeout", args.port_timeout);
+        self.exec_self(argv, &args.cwd).await
+    }
+
+    #[tool(
         description = "Compact git repo summary: branch, tag, status, recent commits",
         annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]

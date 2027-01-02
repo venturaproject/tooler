@@ -416,6 +416,18 @@ pub(crate) struct GitCwdArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub(crate) struct SecurityAssessArgs {
+    /// Path to a human-authored YAML file containing the exact authorized HTTP(S) targets
+    pub(crate) scope: String,
+    /// Timeout per scoped request in seconds
+    pub(crate) timeout: Option<u64>,
+    /// TCP connect timeout for explicit scope ports (1–10 seconds)
+    pub(crate) port_timeout: Option<u64>,
+    /// Working directory containing the scope file
+    pub(crate) cwd: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub(crate) struct GitCleanArgs {
     /// Also delete from origin
     #[serde(default)]
